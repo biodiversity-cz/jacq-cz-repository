@@ -12,7 +12,7 @@ parameters:
         archiveBucketPrefix: archive
         jp2BucketPrefix: iiif
         thumbBucketPrefix: thumbs1280
-        recentBucketSuffix: "-001"
+        recentBucketSuffix: "-002"
         imageServerBaseUrl: https://iiif.biodiversity.cz/iiif/
     databot:
         basePath: http://herbarium-databot-svc:5000
