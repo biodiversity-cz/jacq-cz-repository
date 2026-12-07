@@ -1,4 +1,4 @@
-FROM ghcr.io/biodiversity-cz/jacq-repository-base:main@sha256:4a2746d7d43951dd57d28e85cc58e3848932d7602eab8e6359a1f246e263539d
+FROM ghcr.io/biodiversity-cz/jacq-repository-base:main@sha256:2f60101259d6ccbadf4256ae7fa8427f1d146ed78d61dce5b7f998aab6b51386
 
 MAINTAINER Petr Novotný <novotp@natur.cuni.cz>
 LABEL org.opencontainers.image.source=https://github.com/biodiversity-cz/jacq-repository
