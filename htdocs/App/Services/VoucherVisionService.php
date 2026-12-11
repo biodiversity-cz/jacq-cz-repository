@@ -172,7 +172,7 @@ class VoucherVisionService
             $sheet->setCellValue('AU'.$row, $photo->transcription->typus);
             $sheet->setCellValue('CN'.$row, $photo->transcription->scientificName);
             $sheet->setCellValue('CV'.$row, $photo->transcription->locality);
-            $sheet->setCellValue('CW'.$row, implode('; ', array_filter([$photo->transcription->locality, $photo->transcription->habitat], fn($v) => $v !== null && $v !== '')));
+            $sheet->setCellValue('CW'.$row, implode('; ', array_filter([$photo->transcription->locality, $photo->transcription->habitat], fn ($v) => null !== $v && '' !== $v)));
             $sheet->setCellValue('CX'.$row, $photo->transcription->habitat);
 
             $sheet->setCellValue('DQ'.$row, $photo->transcription->stateProvince);
@@ -188,7 +188,7 @@ class VoucherVisionService
         $writer->save($filename);
     }
 
-    function formatDate(string $value): string
+    public function formatDate(string $value): string
     {
         $date = DateTime::createFromFormat('!Y-m-d', $value);
 
