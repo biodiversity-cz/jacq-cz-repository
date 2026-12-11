@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Model\Database\Entity\Photos;
+use Nette\Utils\DateTime;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class VoucherVisionService
 {
-    public function __construct(protected AppDir $appDir)
+    public function __construct(protected AppDir $appDir, private SpecimenIdService $specimenIdService)
     {
     }
 
@@ -132,7 +133,7 @@ class VoucherVisionService
         $file = $this->appDir->getPath('Resources').DIRECTORY_SEPARATOR.'Museion_template.xlsx';
         $spreadsheet = IOFactory::load($file);
         $sheet = $spreadsheet->getActiveSheet();
-        $row = 5;
+        $row = 4;
 
         foreach ($data as $photo) {
             /** @var Photos $photo */
@@ -140,13 +141,18 @@ class VoucherVisionService
                 continue;
             }
 
+            $parts = explode('/', $photo->specimenId, 2);
+            $columnJ = $parts[1] ?? '';
+
             $sheet->setCellValue('A'.$row, 'BO');
             $sheet->setCellValue('E'.$row, $photo->getSpecimenIdFixedWidth());
-            $sheet->setCellValue('G'.$row, $photo->getSpecimenIdFixedWidth());
+            $sheet->setCellValue('G'.$row, ltrim(explode('/', $photo->specimenId)[0]));
+            $sheet->setCellValue('J'.$row, $columnJ);
+            $sheet->setCellValue('L'.$row, date('d.m.Y'));
             $sheet->setCellValue('T'.$row, $photo->transcription->scientificName);
             $sheet->setCellValue('V'.$row, 1);
             $sheet->setCellValue('W'.$row, $photo->transcription->identifiedBy);
-            $sheet->setCellValue('X'.$row, $photo->transcription->eventDate);
+            $sheet->setCellValue('X'.$row, $this->formatDate($photo->transcription->eventDate));
             $sheet->setCellValue('AA'.$row, $photo->transcription->country);
 
             $lat = $photo->transcription->getLatitudeDMS();
@@ -161,16 +167,35 @@ class VoucherVisionService
             $sheet->setCellValue('AH'.$row, $lon[2] ?? '');
             $sheet->setCellValue('AI'.$row, $lon[3] ?? '');
             $sheet->setCellValue('AP'.$row, $photo->transcription->minimumElevationInMeters);
-            $sheet->setCellValue('AR'.$row, $photo->transcription->eventDate);
+            $sheet->setCellValue('AQ'.$row, $photo->transcription->occurrenceRemarks);
+            $sheet->setCellValue('AR'.$row, $this->formatDate($photo->transcription->eventDate));
             $sheet->setCellValue('AU'.$row, $photo->transcription->typus);
             $sheet->setCellValue('CN'.$row, $photo->transcription->scientificName);
-            $sheet->setCellValue('CW'.$row, $photo->transcription->locality);
+            $sheet->setCellValue('CV'.$row, $photo->transcription->locality);
+            $sheet->setCellValue('CW'.$row, implode('; ', array_filter([$photo->transcription->locality, $photo->transcription->habitat], fn($v) => $v !== null && $v !== '')));
             $sheet->setCellValue('CX'.$row, $photo->transcription->habitat);
+
+            $sheet->setCellValue('DQ'.$row, $photo->transcription->stateProvince);
+            $sheet->setCellValue('DR'.$row, $photo->transcription->handwritten);
+            $sheet->setCellValue('DS'.$row, $this->specimenIdService->getSpecimenPid($photo));
+            $sheet->setCellValue('DT'.$row, 'https://n2t.net/'.$this->specimenIdService->getSpecimenPid($photo));
+            $sheet->setCellValue('DU'.$row, $photo->transcription->warning);
 
             ++$row;
         }
 
         $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
         $writer->save($filename);
+    }
+
+    function formatDate(string $value): string
+    {
+        $date = DateTime::createFromFormat('!Y-m-d', $value);
+
+        if (!$date || $date->format('Y-m-d') !== $value) {
+            return $value;
+        }
+
+        return $date->format('d.m.Y');
     }
 }
