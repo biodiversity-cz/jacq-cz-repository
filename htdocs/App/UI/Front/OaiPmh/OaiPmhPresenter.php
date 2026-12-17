@@ -219,14 +219,19 @@ final class OaiPmhPresenter extends UnsecuredPresenter
             throw new BadRequestException('from date must be earlier than until date', 400);
         }
 
+        // completeListSize has to reflect the filtered result set of this request,
+        // not the whole repository. It is counted once at the beginning of the
+        // sequence and then carried within the resumption tokens.
+        if (!$resumptionToken) {
+            $totalRecords = $this->recordProvider->getRecordsCount($fromDate, $untilDate, $set);
+        }
+
         // Get records
         $limit = self::DEFAULT_PAGE_SIZE;
         $records = $this->recordProvider->getRecords($fromDate, $untilDate, $set, $offset, $limit + 1);
 
         // Buffer at most limit+1 records, so that an empty result set can be
         // detected before the <ListRecords>/<ListIdentifiers> container is opened.
-        // (iterator_to_array() must not be used here, the provider generator
-        // iterates the whole result set regardless of the limit.)
         $bufferedRecords = [];
         foreach ($records as $photo) {
             $bufferedRecords[] = $photo;
@@ -235,6 +240,10 @@ final class OaiPmhPresenter extends UnsecuredPresenter
                 break;
             }
         }
+
+        // Release the cursor of the (possibly not fully consumed) result iterable
+        // before metadata serialization starts to issue further queries.
+        unset($records);
 
         // OAI-PMH 2.0, section 3.6: an empty list must be reported as an
         // <error code="noRecordsMatch"/> instead of an empty container element
@@ -450,17 +459,30 @@ final class OaiPmhPresenter extends UnsecuredPresenter
                 throw new BadRequestException('Invalid resumption token', 503);
             }
 
+            $tokenOffset = $data['offset'] ?? 0;
+            if (!is_int($tokenOffset) || 0 > $tokenOffset) {
+                throw new BadRequestException('Invalid resumption token offset', 503);
+            }
+
+            // The metadata format is carried by the token, an unknown prefix means
+            // a corrupted or foreign token (it must not leak into the format lookup).
+            $tokenMetadataPrefix = $data['metadataPrefix'] ?? null;
+            if (!is_string($tokenMetadataPrefix) || !isset($this->metadataFormats[$tokenMetadataPrefix])) {
+                throw new BadRequestException('Invalid resumption token metadataPrefix', 503);
+            }
+
             return [
-                $data['offset'] ?? 0,
-                $data['total'] ?? 0,
-                $data['metadataPrefix'] ?? 'oai_dc',
-                $data['from'] ?? null,
-                $data['until'] ?? null,
-                $data['set'] ?? null,
+                $tokenOffset,
+                is_int($data['total'] ?? null) ? $data['total'] : 0,
+                $tokenMetadataPrefix,
+                is_string($data['from'] ?? null) ? $data['from'] : null,
+                is_string($data['until'] ?? null) ? $data['until'] : null,
+                is_string($data['set'] ?? null) ? $data['set'] : null,
             ];
         }
 
-        return [0, $this->recordProvider->getTotalRecordsCount(), $metadataPrefix, $from, $until, $set];
+        // Total record count is unknown here, dates are not parsed yet - see the caller
+        return [0, 0, $metadataPrefix, $from, $until, $set];
     }
 
     private function createResumptionToken(

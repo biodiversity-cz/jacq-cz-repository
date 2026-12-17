@@ -12,13 +12,17 @@ use App\Model\Database\Entity\Photos;
 interface OaiPmhRecordProviderInterface
 {
     /**
-     * Get total count of public records.
+     * Get count of public records matching the given OAI-PMH filters.
      */
-    public function getTotalRecordsCount(): int;
+    public function getRecordsCount(
+        ?\DateTimeInterface $from = null,
+        ?\DateTimeInterface $until = null,
+        ?string $set = null,
+    ): int;
 
     /**
      * Get records with pagination and optional filtering
-     * Returns an iterator for memory efficiency.
+     * Returns an iterable for memory efficiency.
      *
      * @param \DateTimeInterface|null $from   Optional from date filter
      * @param \DateTimeInterface|null $until  Optional until date filter
@@ -26,7 +30,7 @@ interface OaiPmhRecordProviderInterface
      * @param int                     $offset Pagination offset
      * @param int                     $limit  Pagination limit
      *
-     * @return \Iterator<Photos>
+     * @return iterable<Photos>
      */
     public function getRecords(
         ?\DateTimeInterface $from = null,
@@ -34,7 +38,7 @@ interface OaiPmhRecordProviderInterface
         ?string $set = null,
         int $offset = 0,
         int $limit = 100,
-    ): \Iterator;
+    ): iterable;
 
     /**
      * Get a single record by identifier.

@@ -8,7 +8,7 @@ use App\Model\Database\Entity\Photos;
 use App\Services\EntityServices\HerbariumService;
 use App\Services\EntityServices\PhotoService;
 use App\UI\Front\OaiPmh\OaiPmhPresenter;
-use Doctrine\ORM\Tools\Pagination\Paginator;
+use Doctrine\ORM\QueryBuilder;
 
 /**
  * Service providing records for OAI-PMH responses with memory efficiency.
@@ -21,10 +21,15 @@ final class OaiPmhRecordProvider implements OaiPmhRecordProviderInterface
     ) {
     }
 
-    public function getTotalRecordsCount(): int
-    {
-        $qb = $this->photoService->getAllPublishedPhotosDatasource()
-            ->select('COUNT(p.id)');
+    public function getRecordsCount(
+        ?\DateTimeInterface $from = null,
+        ?\DateTimeInterface $until = null,
+        ?string $set = null,
+    ): int {
+        $qb = $this->createPublishedDatasource();
+        $this->applyFilters($qb, $from, $until, $set);
+
+        $qb->select('COUNT(p.id)');
 
         return (int) $qb->getQuery()->getSingleScalarResult();
     }
@@ -35,42 +40,25 @@ final class OaiPmhRecordProvider implements OaiPmhRecordProviderInterface
         ?string $set = null,
         int $offset = 0,
         int $limit = 100,
-    ): \Iterator {
-        $qb = $this->photoService->getAllPublishedPhotosDatasource();
+    ): iterable {
+        $qb = $this->createPublishedDatasource();
 
-        // Add joins for related data needed for metadata
-        $qb->leftJoin('p.herbarium', 'h')
-            ->leftJoin('h.license', 'l')
+        // Add join for license data needed for metadata (to-one associations,
+        // they never multiply the number of result rows)
+        $qb->leftJoin('h.license', 'l')
             ->addSelect('h', 'l');
 
-        // Apply date filters on lastEdit field
-        if (null !== $from) {
-            $qb->andWhere('p.lastEdit >= :from')
-                ->setParameter('from', $from);
-        }
-
-        if (null !== $until) {
-            $qb->andWhere('p.lastEdit <= :until')
-                ->setParameter('until', $until);
-        }
-
-        // Apply set filter (herbarium)
-        if (null !== $set) {
-            $qb->andWhere('h.acronym = :set')
-                ->setParameter('set', $set);
-        }
+        $this->applyFilters($qb, $from, $until, $set);
 
         // Order by for consistent pagination
         $qb->orderBy('p.id', 'ASC');
 
-        // Apply pagination
+        // Apply pagination, OFFSET/LIMIT is applied by the SQL query itself
         $qb->setFirstResult($offset)
             ->setMaxResults($limit);
 
-        // Use Doctrine Paginator for memory efficiency
-        $paginator = new Paginator($qb, false);
-
-        return $this->createMemoryEfficientIterator($paginator);
+        // Hydrate the page row by row, do not keep the whole result set in memory
+        return $qb->getQuery()->toIterable();
     }
 
     public function getRecord(string $identifier): ?Photos
@@ -81,9 +69,8 @@ final class OaiPmhRecordProvider implements OaiPmhRecordProviderInterface
             return null;
         }
 
-        $qb = $this->photoService->getAllPublishedPhotosDatasource();
-        $qb->leftJoin('p.herbarium', 'h')
-            ->leftJoin('h.license', 'l')
+        $qb = $this->createPublishedDatasource();
+        $qb->leftJoin('h.license', 'l')
             ->addSelect('h', 'l')
             ->andWhere('p.pid = :id')
             ->setParameter('id', $photoId);
@@ -114,37 +101,40 @@ final class OaiPmhRecordProvider implements OaiPmhRecordProviderInterface
     }
 
     /**
-     * Create a memory-efficient iterator that processes records in batches.
+     * Published photos datasource with the herbarium association joined under
+     * the 'h' alias - used by the set filter and by metadata fetching.
      */
-    private function createMemoryEfficientIterator(Paginator $paginator): \Iterator
+    private function createPublishedDatasource(): QueryBuilder
     {
-        // Process results in smaller batches to avoid memory issues
-        $batchSize = 50;
-        $offset = 0;
+        return $this->photoService->getAllPublishedPhotosDatasource()
+            ->leftJoin('p.herbarium', 'h');
+    }
 
-        while (true) {
-            $query = $paginator->getQuery();
-            $query->setFirstResult($offset);
-            $query->setMaxResults($batchSize);
+    /**
+     * Apply OAI-PMH from/until/set filters, shared by record listing and record
+     * counting so that both always work with the very same result set.
+     */
+    private function applyFilters(
+        QueryBuilder $qb,
+        ?\DateTimeInterface $from,
+        ?\DateTimeInterface $until,
+        ?string $set,
+    ): void {
+        // Date filters are applied on the lastEdit field
+        if (null !== $from) {
+            $qb->andWhere('p.lastEdit >= :from')
+                ->setParameter('from', $from);
+        }
 
-            $iterator = $query->toIterable();
-            $hasResults = false;
+        if (null !== $until) {
+            $qb->andWhere('p.lastEdit <= :until')
+                ->setParameter('until', $until);
+        }
 
-            foreach ($iterator as $row) {
-                $hasResults = true;
-                yield $row; // Doctrine iterate returns array, we want the entity
-
-                // Clear entity manager to free memory
-                if (($offset % 100) === 0) {
-                    $this->photoService->clearEntityManager();
-                }
-            }
-
-            if (!$hasResults) {
-                break;
-            }
-
-            $offset += $batchSize;
+        // Set filter (herbarium)
+        if (null !== $set) {
+            $qb->andWhere('h.acronym = :set')
+                ->setParameter('set', $set);
         }
     }
 
